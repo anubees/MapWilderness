@@ -419,12 +419,12 @@ export class UIRenderer {
         </div>
         <div class="map-legend-difficulty-row">
           <span class="map-legend-title">Difficulty</span>
-          <div class="map-legend-items">
+          <div class="map-legend-items" role="group" aria-label="Difficulty">
             ${DIFFICULTY_FILTERS.map(d => `
               <button type="button" class="map-legend-btn map-difficulty-btn ${this.state.difficultyFilter === d.id ? 'active' : ''}"
                 data-difficulty="${d.id}">
                 <span class="map-legend-dot ${d.dotClass}" aria-hidden="true"></span>
-                ${d.label}
+                ${d.id === 'all' ? '<span>Any<span class="map-difficulty-suffix"> level</span></span>' : d.label}
               </button>
             `).join('')}
           </div>
@@ -829,6 +829,8 @@ export class UIRenderer {
     this.updateExploreLayoutMode();
     if (carousel) carousel.innerHTML = this.buildWildernessCarousel(preferred, curated);
     this.updateCarouselHeader(filtered);
+    // Measure the new layout first so framing uses the resized map.
+    this.mapWilderness.invalidateSize();
     this.mapWilderness.sync(
       filtered,
       this.state.selectedVideoId,

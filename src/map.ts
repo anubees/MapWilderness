@@ -247,12 +247,15 @@ export class MapWildernessMap {
 
     if (!this.map) {
       container.innerHTML = '';
+      const isPhone = window.matchMedia('(max-width: 640px)').matches;
       this.map = L.map(container, {
+        // Fractional zoom lets the US fill the narrow width of a phone.
+        zoomSnap: isPhone ? 0.25 : 1,
         zoomControl: false,
         scrollWheelZoom: true,
         doubleClickZoom: false,
         attributionControl: true,
-        minZoom: 3,
+        minZoom: isPhone ? 2 : 3,
         maxZoom: 14
       });
 
@@ -270,7 +273,7 @@ export class MapWildernessMap {
       const [[south, west], [north, east]] = this.mapRegion.defaultBounds;
       this.map.fitBounds(
         L.latLngBounds([[south, west], [north, east]]) as [number, number][],
-        { padding: [32, 32], maxZoom: 5 }
+        { padding: isPhone ? [6, 6] : [32, 32], maxZoom: 5 }
       );
 
       /** Delegates clicks inside map popups to video select/watch handlers. */
@@ -846,7 +849,7 @@ export class MapWildernessMap {
       return;
     }
     this.map.fitBounds(L.latLngBounds(points) as [number, number][], {
-      padding: [48, 48],
+      padding: (this.container?.clientWidth ?? 0) < 640 ? [20, 40] : [48, 48],
       maxZoom: 7
     });
   }
