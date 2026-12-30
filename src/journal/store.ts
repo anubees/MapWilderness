@@ -74,6 +74,11 @@ export async function deleteTrip(id: string): Promise<void> {
   await transact('readwrite', s => s.delete(id));
 }
 
+/** Removes every trip cached on this device. */
+export async function clearTrips(): Promise<void> {
+  await transact('readwrite', s => s.clear());
+}
+
 /** Drops cached trips that are no longer in the signed-in journal. */
 export async function deleteMissingTrips(keep: Set<string>): Promise<void> {
   const trips = await loadTrips();

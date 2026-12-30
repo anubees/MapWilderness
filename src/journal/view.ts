@@ -6,9 +6,10 @@ import {
   signInWithGoogle, signOut, deleteCloudTrip, verifyLoginCode
 } from './cloud';
 import { buildShareFile, buildShareLink, clearShareLink, hasShareLink, liveShareToken, readShareFile, readShareLink, SharedJournal } from './share';
-import { deleteMissingTrips, deleteTrip, loadTrips, mediaFromFile, newId, parseYoutubeId, saveTrip, sortTrips, Trip, TripMedia } from './store';
+import { clearTrips, deleteMissingTrips, deleteTrip, loadTrips, mediaFromFile, newId, parseYoutubeId, saveTrip, sortTrips, Trip, TripMedia } from './store';
 
 const NAME_KEY = 'journalName';
+const SIGNED_IN_KEY = 'journalSignedIn';
 const PENDING_EMAIL_KEY = 'journalPendingEmail';
 
 function readPendingEmail(): string {
@@ -57,6 +58,8 @@ export class JournalView {
   private account: JournalAccount | null = null;
   private pendingEmail = readPendingEmail();
   private authWatching = false;
+  private signedIn = false;
+  private leaving: Promise<void> | null = null;
   private urls = new Map<string, string>();
   private pendingMedia = 0;
   private fitted = false;
@@ -142,6 +145,18 @@ export class JournalView {
     else if (authReturnPending && this.account) this.status('Signed in. Your trips are saved to this account.');
   }
 
+  private rememberSignedIn(on: boolean): void {
+    try {
+      if (on) localStorage.setItem(SIGNED_IN_KEY, '1');
+      else localStorage.removeItem(SIGNED_IN_KEY);
+    } catch { /* The journal still works without this marker. */ }
+  }
+
+  private hadAccountCache(): boolean {
+    try { return localStorage.getItem(SIGNED_IN_KEY) === '1'; }
+    catch { return false; }
+  }
+
   private setPendingEmail(email: string): void {
     this.pendingEmail = email;
     try {
@@ -190,20 +205,61 @@ export class JournalView {
     if (this.authWatching) return;
     this.authWatching = true;
     onAuthChange(session => {
-      if (session) this.setPendingEmail('');
-      this.loaded = null;
-      if (this.root && !this.root.closest('.view-panel:not(.active)')) void this.show();
+      if (session) {
+        this.setPendingEmail('');
+        this.signedIn = true;
+        this.loaded = null;
+        if (this.root && !this.root.closest('.view-panel:not(.active)')) void this.show();
+        return;
+      }
+      if (!this.signedIn) return;
+      this.signedIn = false;
+      void this.leaveAccount();
     });
+  }
+
+  /** Drops the signed-in account copy from this device and clears the journal map. */
+  private leaveAccount(): Promise<void> {
+    this.leaving ??= this.forgetSignedInTrips().finally(() => { this.leaving = null; });
+    return this.leaving;
+  }
+
+  private async forgetSignedInTrips(): Promise<void> {
+    this.account = null;
+    this.signedIn = false;
+    this.selectedId = null;
+    this.draft = null;
+    this.sharing = false;
+    this.trips = [];
+    this.fitted = false;
+    this.urls.forEach(url => URL.revokeObjectURL(url));
+    this.urls.clear();
+    this.loaded = null;
+    this.rememberSignedIn(false);
+    try { localStorage.removeItem(NAME_KEY); }
+    catch { /* The journal can reopen without a saved name. */ }
+    await clearTrips();
+    if (this.root && !this.root.closest('.view-panel:not(.active)')) await this.show();
+    else this.refresh();
   }
 
   private async reloadTrips(): Promise<void> {
     const session = await currentSession();
     if (!session) {
       this.account = null;
+      this.signedIn = false;
+      if (this.hadAccountCache()) {
+        this.rememberSignedIn(false);
+        try { localStorage.removeItem(NAME_KEY); }
+        catch { /* The journal can reopen without a saved name. */ }
+        await clearTrips();
+      }
       this.trips = await loadTrips();
       return;
     }
     this.setPendingEmail('');
+    this.signedIn = true;
+    this.rememberSignedIn(true);
     this.account = await loadAccount();
     const local = await loadTrips();
     this.trips = await mergeLocalTrips(local);
@@ -785,10 +841,8 @@ export class JournalView {
       case 'sign-out':
         try {
           await signOut();
-          this.account = null;
-          this.loaded = null;
-          await this.show();
-          this.status('Signed out. Trips stay on this device until you sign in again.');
+          await this.leaveAccount();
+          this.status('Signed out. Account trips are no longer on this device.');
         } catch (err) {
           this.status(err instanceof Error ? err.message : 'Couldn’t sign out.', true);
         }
