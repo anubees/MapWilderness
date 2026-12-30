@@ -27,9 +27,56 @@ type FilterOptions = {
   favoriteIds?: string[];
 };
 
+/** Lowercases text and strips accents and punctuation so "haleakala" finds "Haleakalā". */
+function normalizeSearch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’ʻ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const searchIndex = new Map<string, string>();
+
+/** Searchable text for a video, padded so terms can match at word starts. */
+function getSearchText(v: VideoWithCategory): string {
+  let text = searchIndex.get(v.id);
+  if (text === undefined) {
+    const parts = [
+      v.title, v.placeName ?? '', v.creator, v.difficulty, v.stateCode,
+      getVideoAreaLabel(v.regionId, v.stateCode),
+      ...v.categoryIds.map(id => getCategory(id)?.name ?? ''),
+      ...v.tags
+    ];
+    text = ` ${normalizeSearch(parts.join(' '))}`;
+    searchIndex.set(v.id, text);
+  }
+  return text;
+}
+
+function matchesTerm(text: string, term: string): boolean {
+  if (text.includes(` ${term}`)) return true;
+  // Let plurals such as "waterfalls" find "waterfall".
+  return term.length > 3 && term.endsWith('s') && text.includes(` ${term.slice(0, -1)}`);
+}
+
+/** Ranks videos whose place or title contains the whole query ahead of other matches. */
+export function rankSearchResults(videos: VideoWithCategory[], query: string): VideoWithCategory[] {
+  const q = normalizeSearch(query);
+  const score = (v: VideoWithCategory): number => {
+    const place = normalizeSearch(v.placeName ?? '');
+    if (place.startsWith(q)) return 0;
+    if (place.includes(q)) return 1;
+    if (normalizeSearch(v.title).includes(q)) return 2;
+    return 3;
+  };
+  return videos.map(v => ({ v, s: score(v) })).sort((a, b) => a.s - b.s).map(r => r.v);
+}
+
 /** Applies shared filter options to one catalog list. */
 function applyFilters(videos: VideoWithCategory[], options: FilterOptions): VideoWithCategory[] {
-  const lower = (options.query ?? '').toLowerCase().trim();
+  const terms = normalizeSearch(options.query ?? '').split(' ').filter(Boolean);
   let results = videos;
 
   if (options.categoryId) {
@@ -48,20 +95,10 @@ function applyFilters(videos: VideoWithCategory[], options: FilterOptions): Vide
     results = results.filter(v => v.stateCode === options.stateCode);
   }
 
-  if (lower) {
-    results = results.filter(v => {
-      const areaName = getVideoAreaLabel(v.regionId, v.stateCode).toLowerCase();
-      return (
-        v.title.toLowerCase().includes(lower) ||
-        v.creator.toLowerCase().includes(lower) ||
-        v.categoryName.toLowerCase().includes(lower) ||
-        v.categoryIds.some(id => getCategory(id)?.name.toLowerCase().includes(lower)) ||
-        v.stateCode.toLowerCase().includes(lower) ||
-        areaName.includes(lower) ||
-        v.tags.some(tag => tag.includes(lower)) ||
-        v.difficulty.toLowerCase().includes(lower)
-      );
-    });
+  if (options.query?.trim()) {
+    results = terms.length === 0
+      ? []
+      : results.filter(v => terms.every(term => matchesTerm(getSearchText(v), term)));
   }
 
   return results;

@@ -40,7 +40,7 @@ export interface CuratedVideoEntry {
   placeName?: string;
 }
 
-export type AppView = 'explore' | 'watch' | 'saved';
+export type AppView = 'explore' | 'watch' | 'saved' | 'journal';
 
 export interface AppState {
   activeView: AppView;

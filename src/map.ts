@@ -2,6 +2,7 @@
  * Leaflet map — state/region boundaries, place markers, geolocation, and popups.
  * One marker per placeId; multiple videos at the same spot share a marker with a count badge.
  */
+import { addBasemap } from './basemap';
 import { getCategoryColor } from './data';
 import { DEFAULT_MAP_REGION, MapRegion } from './geo/regions.config';
 import { groupByPlace, PlaceGroup } from './places';
@@ -62,17 +63,6 @@ interface LeafletMap {
   attributionControl?: { setPrefix(prefix: string | false): void };
 }
 
-interface BasemapStyle {
-  layers: { id: string; type: string; paint?: Record<string, unknown> }[];
-}
-
-/** Keyless vector basemap; CARTO's raster tiles now require an API key. */
-const BASEMAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
-const BASEMAP_ATTRIBUTION =
-  '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> ' +
-  '<a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> ' +
-  'Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
-
 interface GeoJsonLayer {
   addTo(map: LeafletMap): GeoJsonLayer;
   remove(): void;
@@ -92,15 +82,9 @@ interface StatePathLayer {
   on(event: string, handler: () => void): StatePathLayer;
 }
 
-interface LeafletLayer {
-  addTo(map: LeafletMap): LeafletLayer;
-}
-
 /** Minimal Leaflet typings — full types are not bundled; L is loaded from CDN in index.html. */
 declare const L: {
   map(el: HTMLElement, options?: Record<string, unknown>): LeafletMap;
-  /** Added by the maplibre-gl-leaflet plugin; missing if its CDN script failed. */
-  maplibreGL?(options: Record<string, unknown>): LeafletLayer;
   marker(latlng: [number, number], options?: Record<string, unknown>): LeafletMarker;
   circle(latlng: [number, number], options?: Record<string, unknown>): LeafletCircle;
   latLngBounds(points: [number, number][] | unknown): unknown;
@@ -118,20 +102,6 @@ declare const L: {
     zoom(options?: { position?: string }): { addTo(map: LeafletMap): void };
   };
 };
-
-declare const maplibregl: unknown;
-
-/** True when the browser can create the WebGL context MapLibre needs. */
-function supportsWebGL(): boolean {
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return Boolean(gl);
-  } catch {
-    return false;
-  }
-}
 
 /** Haversine distance in kilometres (used for "nearest wilderness" and popup labels). */
 function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -259,8 +229,8 @@ export class MapWildernessMap {
         maxZoom: 14
       });
 
-      this.map.attributionControl?.setPrefix(false);
-      this.loadBasemap(this.map);
+      const created = this.map;
+      addBasemap(created, () => this.map === created);
 
       L.control.zoom({ position: 'bottomright' }).addTo(this.map);
 
@@ -402,6 +372,8 @@ export class MapWildernessMap {
 
     /** Opens the place popup after optional map moveend wait. */
     const open = (): void => {
+      // Filters may have removed this marker while the map was moving.
+      if (this.placeMarkers.get(placeId) !== marker) return;
       marker.openPopup();
       requestAnimationFrame(() => this.map?.invalidateSize());
     };
@@ -507,36 +479,6 @@ export class MapWildernessMap {
     this.framedStateCode = null;
     this.onStateSelect = null;
     this.onExpandRequest = null;
-  }
-
-  /** Adds the OpenFreeMap basemap. On failure the map keeps its plain background. */
-  private loadBasemap(map: LeafletMap): void {
-    if (typeof maplibregl === 'undefined' || !L.maplibreGL || !supportsWebGL()) {
-      console.warn('Basemap unavailable: MapLibre or WebGL is missing.');
-      return;
-    }
-
-    fetch(BASEMAP_STYLE_URL)
-      .then(res => {
-        if (!res.ok) throw new Error(`Basemap style request failed (${res.status})`);
-        return res.json() as Promise<BasemapStyle>;
-      })
-      .then(style => {
-        if (this.map !== map || !L.maplibreGL) return;
-
-        // Brighten place labels so they stay readable beneath the state fills.
-        for (const layer of style.layers) {
-          if (layer.type === 'symbol' && layer.id.startsWith('place_') && layer.paint) {
-            layer.paint['text-color'] = '#c4c4c4';
-          }
-        }
-
-        L.maplibreGL({
-          style,
-          attributionControl: { customAttribution: BASEMAP_ATTRIBUTION }
-        }).addTo(map);
-      })
-      .catch(err => console.warn('Basemap failed to load:', err));
   }
 
   /** Fetches and renders the region GeoJSON boundary layer. */

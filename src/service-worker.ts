@@ -6,7 +6,7 @@
  *
  * Bump CACHE_NAME when static assets change so clients drop stale caches on activate.
  */
-const CACHE_NAME = 'mapwilderness-v22';
+const CACHE_NAME = 'mapwilderness-v27';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -46,6 +46,9 @@ self.addEventListener('activate', (event: ExtendableEvent) => {
 /** Serves cached assets; network-first for YouTube with cache fallback. */
 self.addEventListener('fetch', (event: FetchEvent) => {
   const url = new URL(event.request.url);
+
+  // Journal place searches, account sync, and local media should not be cached.
+  if (url.hostname === 'photon.komoot.io' || url.hostname.endsWith('.supabase.co') || !url.protocol.startsWith('http')) return;
 
   // YouTube embeds and thumbnails: try network, fall back to cache when offline.
   if (url.hostname.includes('youtube.com') || url.hostname.includes('youtu.be') || url.hostname.includes('ytimg.com')) {

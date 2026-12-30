@@ -2,18 +2,20 @@
 
 Curated wilderness videos on an interactive map. Fully offline, installable, with favorites stored locally.
 
-Built with TypeScript, esbuild, and zero runtime dependencies.
+Built with TypeScript and esbuild. Journal sign-in uses Supabase.
 
 ## Features
 
-- **347 curated videos** across all 50 US states (plus a separate **preferred** catalog for featured picks)
+- **334 curated videos** across all 50 US states (plus a separate **preferred** catalog for featured picks)
 - **7 wilderness categories** — lush green, mountains, red rock, desert, caves, canyons, and glaciers
 - **Interactive map** — click states, explore wilderness markers, watch in-app
 - **Real YouTube links** to wilderness hiking and backpacking content
 - **Offline-first** — app shell cached via service worker
 - **Installable** — add to home screen on mobile and desktop
 - **Favorites** — saved in `localStorage`
-- **Search & filters** — by title, creator, tags, difficulty, category, and state
+- **Travel journal** — a separate tab for your own trips, photos, and videos. Without an account, trips stay in IndexedDB on this device. Sign in with Google or the email link to sync them across devices, up to 500 MB. The first email confirms the address. Add this site’s URL to the Supabase Auth redirect list so Google and the email link return here. Google also needs a Web client ID and secret on the Supabase Google provider, with the Supabase callback URL registered in Google Cloud. Share a snapshot link, a live link when signed in, or a standalone HTML file. Place search uses [Photon](https://photon.komoot.io).
+- **I’ve been here** — start a prefilled journal entry from any video’s detail page
+- **Search & filters** — search by place, title, creator, tags, category, or state, and filter by difficulty, category, and state
 - **30 themes** — preview via the header theme toggle
 
 ## Quick Start
@@ -42,6 +44,8 @@ src/
 ├── map.ts              # Leaflet map + state boundaries
 ├── data.ts             # Catalog filter/search layer
 ├── catalog/            # Video catalog loader
+├── journal/            # Personal travel journal
+├── supabase.config.ts  # Public Supabase URL and publishable key
 ├── geo/                # Map regions (US today; extensible)
 ├── videos.catalog.json           # Main curated wilderness list
 ├── preferred.videos.catalog.json # Featured picks (shown first; empty by default)

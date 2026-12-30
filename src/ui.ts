@@ -2,11 +2,13 @@
  * Main UI shell — explore map + carousel, watch view, and saved wilderness.
  * Persists filters, favorites, and recents to localStorage.
  */
-import { WILDERNESS_CATEGORIES, filterVideoSets, findVideoById, getAllVideos, getCategoryColor, getStateCodesFromVideos, VideoWithCategory } from './data';
+import { WILDERNESS_CATEGORIES, filterVideoSets, findVideoById, getAllVideos, getCategoryColor, getStateCodesFromVideos, rankSearchResults, VideoWithCategory } from './data';
 import { formatDistance, MapWildernessMap } from './map';
 import { getPlaceForVideo, groupByPlace } from './places';
 import { getVideoAreaLabel } from './geo/area-labels';
 import { AppState, AppView } from './types';
+import { authReturnPending } from './journal/cloud';
+import { hasShareLink, JournalView } from './journal/view';
 
 type VideoWithRegion = VideoWithCategory;
 
@@ -29,7 +31,11 @@ export class UIRenderer {
   private state: AppState;
   private toastTimer = 0;
   private mapMaximized = false;
+  private searchQuery = '';
+  private searchTimer = 0;
+  private scopeBeforeSearch: { selectedState: string | null; showAllStates: boolean } | null = null;
   private mapWilderness = new MapWildernessMap();
+  private journal = new JournalView();
 
   /** Loads persisted state from localStorage and renders the app shell. */
   constructor(appElement: HTMLElement) {
@@ -41,14 +47,24 @@ export class UIRenderer {
       selectedState: null,
       showAllStates: false,
       difficultyFilter: savedFilters.difficultyFilter ?? 'all',
-      favorites: JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) ?? '[]') as string[],
-      recentVideos: JSON.parse(localStorage.getItem(STORAGE_KEYS.recent) ?? '[]') as string[],
+      // Drop ids of videos that have since been removed from the catalog.
+      favorites: (JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) ?? '[]') as string[]).filter(id => findVideoById(id)),
+      recentVideos: (JSON.parse(localStorage.getItem(STORAGE_KEYS.recent) ?? '[]') as string[]).filter(id => findVideoById(id)),
       selectedVideoId: savedFilters.selectedVideoId ?? null,
       playerStarted: false,
       onlineStatus: navigator.onLine
     };
     this.setupEventListeners();
     this.render();
+
+    const openSharedJournal = () => {
+      if (!hasShareLink()) return;
+      this.setView('journal', false);
+      void this.journal.openFromLink();
+    };
+    window.addEventListener('hashchange', openSharedJournal);
+    if (authReturnPending) this.setView('journal', false);
+    openSharedJournal();
   }
 
   /** Wires online/offline listeners for the status badge. */
@@ -80,6 +96,7 @@ export class UIRenderer {
     }
 
     return filterVideoSets({
+      query: this.searchQuery,
       categoryId: this.state.currentCategory,
       stateCode: this.state.selectedState,
       difficulty: this.state.difficultyFilter
@@ -119,7 +136,9 @@ export class UIRenderer {
     this.mapMaximized = false;
     document.body.classList.remove('map-is-maximized');
     this.mapWilderness.destroy();
+    this.journal.unmount();
     this.app.innerHTML = this.getTemplate();
+    this.journal.mount(document.getElementById('view-journal')!);
     this.attachHandlers();
     this.initMap();
     this.restorePlayer();
@@ -186,6 +205,18 @@ export class UIRenderer {
                   <div class="map-vignette" aria-hidden="true"></div>
                   <div id="mapDiscoverHint" class="map-discover-banner" role="status"${this.isDiscoveryMode() ? '' : ' hidden'}>
                     <span class="map-discover-banner-text">Click a state on the map to discover wilderness</span>
+                  </div>
+                  <div id="exploreSearch" class="explore-search" role="search">
+                    <form id="exploreSearchForm" class="explore-search-box">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
+                        <path d="m20 20-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                      </svg>
+                      <input id="exploreSearchInput" type="search" enterkeyhint="search" autocomplete="off" maxlength="80"
+                        placeholder="Search parks, trails, states" aria-label="Search wilderness" value="${this.escapeHtml(this.searchQuery)}">
+                      <button type="button" id="exploreSearchClear" class="explore-search-clear" aria-label="Clear search"${this.searchQuery ? '' : ' hidden'}>✕</button>
+                    </form>
+                    <div id="exploreSearchResults" class="explore-search-results" hidden></div>
                   </div>
                   <div class="map-controls">
                     <button type="button" id="locateMeButton" class="map-control-btn" aria-label="Find my location">
@@ -275,6 +306,8 @@ export class UIRenderer {
             </div>
           </div>
         </section>
+
+        <section id="view-journal" class="view-panel${this.state.activeView === 'journal' ? ' active' : ''}" aria-label="Travel journal"></section>
       </main>
 
       <nav class="bottom-nav" aria-label="App sections">
@@ -290,6 +323,10 @@ export class UIRenderer {
         <button type="button" class="nav-item ${this.state.activeView === 'saved' ? 'active' : ''}" data-view="saved" aria-current="${this.state.activeView === 'saved' ? 'page' : 'false'}">
           <span class="nav-icon" aria-hidden="true">★</span>
           Saved
+        </button>
+        <button type="button" class="nav-item ${this.state.activeView === 'journal' ? 'active' : ''}" data-view="journal" aria-current="${this.state.activeView === 'journal' ? 'page' : 'false'}">
+          <span class="nav-icon" aria-hidden="true">📍</span>
+          Journal
         </button>
       </nav>
     `;
@@ -377,6 +414,7 @@ export class UIRenderer {
                 ${isFavorite ? '★ Saved' : '☆ Save'}
               </button>
               <button type="button" id="viewOnMapButton" class="secondary-button">View on map</button>
+              <button type="button" id="beenHereButton" class="secondary-button">I’ve been here</button>
             </div>
           </div>
 
@@ -436,7 +474,8 @@ export class UIRenderer {
   private buildWildernessCarousel(preferred: VideoWithRegion[], curated: VideoWithRegion[]): string {
     const all = [...preferred, ...curated];
     if (all.length === 0) {
-      return '<div class="carousel-empty"><strong>No wilderness match</strong><p>Try another category or difficulty.</p></div>';
+      const hint = this.searchQuery ? 'Try a different search, or clear your filters.' : 'Try another category or difficulty.';
+      return `<div class="carousel-empty"><strong>No wilderness match</strong><p>${hint}</p></div>`;
     }
 
     const placeSizes = new Map<string, number>();
@@ -670,6 +709,12 @@ export class UIRenderer {
     if (view === 'explore') {
       requestAnimationFrame(() => this.mapWilderness.invalidateSize());
     }
+    if (view === 'journal') {
+      if (persist) window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      void this.journal.show();
+    } else {
+      this.journal.hide();
+    }
   }
 
   /** Syncs selected styling on carousel and list items. */
@@ -755,6 +800,7 @@ export class UIRenderer {
   /** Sets the map state filter and refreshes explore content. */
   private selectState(stateCode: string): void {
     const wasDiscovering = this.isDiscoveryMode();
+    this.resetSearch();
     this.state.selectedState = stateCode;
     this.state.showAllStates = false;
     this.persistFilters();
@@ -765,11 +811,150 @@ export class UIRenderer {
   /** Shows wilderness nationwide without picking a single state. */
   private selectAllStates(): void {
     const wasDiscovering = this.isDiscoveryMode();
+    this.resetSearch();
     this.state.selectedState = null;
     this.state.showAllStates = true;
     this.persistFilters();
     this.updateStateFilterUi();
     this.updateExploreContent({ fitMap: true, scrollCarousel: !wasDiscovering });
+  }
+
+  /** Clears the search without touching the state scope. */
+  private resetSearch(): void {
+    clearTimeout(this.searchTimer);
+    this.searchQuery = '';
+    this.scopeBeforeSearch = null;
+    const input = document.getElementById('exploreSearchInput') as HTMLInputElement | null;
+    if (input) input.value = '';
+    const clear = document.getElementById('exploreSearchClear');
+    if (clear) clear.hidden = true;
+    this.closeSearchResults();
+  }
+
+  /** Searches nationwide; clearing the query restores the scope used before searching. */
+  private applySearch(raw: string): void {
+    clearTimeout(this.searchTimer);
+    const query = raw.trim();
+    if (query === this.searchQuery) return;
+
+    if (query && !this.searchQuery) {
+      this.scopeBeforeSearch = { selectedState: this.state.selectedState, showAllStates: this.state.showAllStates };
+      this.state.selectedState = null;
+      this.state.showAllStates = true;
+    } else if (!query && this.scopeBeforeSearch) {
+      Object.assign(this.state, this.scopeBeforeSearch);
+      this.scopeBeforeSearch = null;
+    }
+    this.searchQuery = query;
+    this.updateStateFilterUi();
+    this.updateExploreContent({ fitMap: Boolean(query), scrollCarousel: false });
+  }
+
+  private closeSearchResults(): void {
+    const results = document.getElementById('exploreSearchResults');
+    if (results) results.hidden = true;
+  }
+
+  /** Lists the best-matching places under the search box. */
+  private renderSearchResults(): void {
+    const results = document.getElementById('exploreSearchResults');
+    if (!results) return;
+    if (!this.searchQuery) {
+      results.hidden = true;
+      return;
+    }
+
+    const ranked = rankSearchResults(this.getFilteredVideos(), this.searchQuery);
+    const places = new Map<string, VideoWithRegion[]>();
+    for (const v of ranked) places.set(v.placeId, [...(places.get(v.placeId) ?? []), v]);
+
+    if (places.size === 0) {
+      const filtered = this.state.currentCategory || this.state.difficultyFilter !== 'all';
+      results.innerHTML = `<p class="explore-search-empty">No matches for “${this.escapeHtml(this.searchQuery)}”.${filtered ? ' Try clearing your filters.' : ''}</p>`;
+    } else {
+      const items = [...places.values()].slice(0, 6).map(([v, ...rest]) => {
+        const area = getVideoAreaLabel(v.regionId, v.stateCode);
+        const detail = rest.length ? `${rest.length + 1} videos` : v.title;
+        return `
+          <button type="button" class="explore-search-item" data-search-video="${v.id}">
+            <span class="map-legend-dot" style="background:${getCategoryColor(v.category)}" aria-hidden="true"></span>
+            <span class="explore-search-text">
+              <strong>${this.escapeHtml(v.placeName ?? v.title)}</strong>
+              <span>${this.escapeHtml(area)} · ${this.escapeHtml(detail)}</span>
+            </span>
+          </button>`;
+      }).join('');
+      const label = `${ranked.length} video${ranked.length === 1 ? '' : 's'}`;
+      results.innerHTML = `${items}<button type="button" class="explore-search-all" data-search-all>Show all ${label}</button>`;
+    }
+    results.hidden = false;
+  }
+
+  /** Closes the dropdown and brings the full result list into view. */
+  private showAllSearchResults(): void {
+    const input = document.getElementById('exploreSearchInput') as HTMLInputElement | null;
+    if (!input) return;
+    this.applySearch(input.value);
+    if (!this.searchQuery) return;
+    this.closeSearchResults();
+    input.blur();
+    if (this.mapMaximized) this.toggleMapMaximize();
+    document.getElementById('wildernessResults')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  private attachSearchHandlers(): void {
+    const root = document.getElementById('exploreSearch');
+    const input = document.getElementById('exploreSearchInput') as HTMLInputElement | null;
+    const clear = document.getElementById('exploreSearchClear');
+    const results = document.getElementById('exploreSearchResults');
+    if (!root || !input || !clear || !results) return;
+
+    const run = (): void => {
+      this.applySearch(input.value);
+      this.renderSearchResults();
+    };
+
+    input.addEventListener('input', () => {
+      clear.hidden = !input.value;
+      clearTimeout(this.searchTimer);
+      this.searchTimer = window.setTimeout(run, 250);
+    });
+    input.addEventListener('focus', () => this.renderSearchResults());
+    document.getElementById('exploreSearchForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.showAllSearchResults();
+    });
+    clear.addEventListener('click', () => {
+      input.value = '';
+      clear.hidden = true;
+      run();
+    });
+    results.addEventListener('click', (e) => {
+      const button = (e.target as HTMLElement).closest<HTMLElement>('button');
+      if (!button) return;
+      const videoId = button.dataset.searchVideo;
+      if (!videoId) return this.showAllSearchResults();
+      this.closeSearchResults();
+      input.blur();
+      this.selectVideo(videoId, { highlightMap: true, flyToMap: true });
+    });
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!results.hidden) {
+          e.stopPropagation();
+          this.closeSearchResults();
+          input.blur();
+        }
+        return;
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (results.hidden) this.renderSearchResults();
+      const buttons = [...results.querySelectorAll<HTMLElement>('button')];
+      if (!buttons.length) return;
+      e.preventDefault();
+      const next = buttons.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1);
+      (next < 0 ? input : buttons[Math.min(next, buttons.length - 1)]).focus();
+    });
   }
 
   /** Updates active state on the “All states” legend control. */
@@ -804,13 +989,16 @@ export class UIRenderer {
     const subtitle = document.querySelector('.carousel-subtitle');
     if (!subtitle || this.isDiscoveryMode()) return;
 
-    const stateNote = this.state.selectedState
-      ? `<span class="carousel-state-note"> · in ${this.escapeHtml(getVideoAreaLabel('us', this.state.selectedState))}</span>`
-      : '';
+    const stateNote = this.searchQuery
+      ? `<span class="carousel-state-note"> · matching “${this.escapeHtml(this.searchQuery)}”</span>`
+      : this.state.selectedState
+        ? `<span class="carousel-state-note"> · in ${this.escapeHtml(getVideoAreaLabel('us', this.state.selectedState))}</span>`
+        : '';
 
+    const places = groupByPlace(filtered).length;
     subtitle.innerHTML = `
-      <span id="resultCount" aria-live="polite">${filtered.length}</span> videos
-      · <span id="placeCount">${groupByPlace(filtered).length}</span> places${stateNote}`;
+      <span id="resultCount" aria-live="polite">${filtered.length}</span> video${filtered.length === 1 ? '' : 's'}
+      · <span id="placeCount">${places}</span> place${places === 1 ? '' : 's'}${stateNote}`;
   }
 
   /** Refreshes carousel, counts, and map for current filters. */
@@ -943,7 +1131,7 @@ export class UIRenderer {
   private escapeHtml(text: string): string {
     const div = document.createElement('div');
     div.textContent = text;
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g, '&quot;');
   }
 
   /** Expands the explore map to a maximized overlay layout. */
@@ -977,6 +1165,7 @@ export class UIRenderer {
     this.updateFullscreenButton();
     this.attachNavHandlers();
     this.attachMapHandlers();
+    this.attachSearchHandlers();
     this.attachPlaceSwitcherHandlers();
 
     document.getElementById('backToExplore')?.addEventListener('click', () => this.setView('explore'));
@@ -1000,9 +1189,13 @@ export class UIRenderer {
       this.state.showAllStates = false;
       this.state.difficultyFilter = 'all';
       this.state.activeView = 'explore';
+      this.resetSearch();
       this.render();
     });
 
+    document.addEventListener('pointerdown', (e) => {
+      if (!(e.target as Element).closest?.('#exploreSearch')) this.closeSearchResults();
+    });
     document.addEventListener('fullscreenchange', () => this.updateFullscreenButton());
     document.addEventListener('webkitfullscreenchange', () => this.updateFullscreenButton());
 
@@ -1100,6 +1293,19 @@ export class UIRenderer {
       this.state.playerStarted = true;
       this.loadPlayer(shell, selected, true);
       this.requestFullscreen().catch(() => undefined);
+    });
+
+    document.getElementById('beenHereButton')?.addEventListener('click', () => {
+      const video = this.getSelectedVideo();
+      if (!video) return;
+      const place = getPlaceForVideo(video.id);
+      const name = place?.name ?? video.title;
+      const area = getVideoAreaLabel(video.regionId, video.stateCode);
+      // Stop the video so it doesn't keep playing behind the journal.
+      const shell = document.getElementById('playerShell');
+      if (shell && this.state.playerStarted) this.loadPlayer(shell, video, false);
+      this.setView('journal');
+      void this.journal.startTripAt(name, name === area ? area : `${name}, ${area}`, video.lat, video.lng);
     });
 
     document.getElementById('favorite-route-button')?.addEventListener('click', () => {

@@ -611,6 +611,145 @@ body.map-is-maximized .bottom-nav {
   color: var(--warning);
 }
 
+.explore-search {
+  position: absolute;
+  top: 0.85rem;
+  right: 0.85rem;
+  z-index: 1200;
+  width: min(22rem, calc(100% - 1.7rem));
+}
+
+.explore-search-box {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.6rem;
+  padding: 0 0.35rem 0 0.85rem;
+  border: 1px solid var(--surface-border-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--sky);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+
+.explore-search-box:focus-within {
+  border-color: var(--accent);
+}
+
+.explore-search-box svg {
+  flex-shrink: 0;
+}
+
+.explore-search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.explore-search-box input::placeholder {
+  color: var(--muted);
+}
+
+.explore-search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.explore-search-clear {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.explore-search-results {
+  margin-top: 0.4rem;
+  max-height: min(22rem, 55dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--surface-border-strong);
+  border-radius: 1rem;
+  background: var(--panel);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.explore-search-results button {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.6rem 0.9rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.explore-search-results button:hover,
+.explore-search-results button:focus-visible {
+  outline: none;
+  background: var(--panel-strong);
+}
+
+.explore-search-item .map-legend-dot {
+  flex-shrink: 0;
+}
+
+.explore-search-text {
+  display: grid;
+  min-width: 0;
+}
+
+.explore-search-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore-search-text span {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.explore-search-results .explore-search-all {
+  justify-content: center;
+  border-top: 1px solid var(--surface-border);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.explore-search-empty {
+  margin: 0;
+  padding: 0.8rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+#mapDiscoverHint,
+#mapToast {
+  top: 4.1rem;
+}
+
+#wildernessResults {
+  scroll-margin-top: calc(var(--header-height) + 0.5rem);
+}
+
 .carousel-state-note {
   color: var(--accent);
   font-weight: 700;
@@ -1794,8 +1933,8 @@ button:focus-visible,
   transform: translateX(-50%);
   z-index: 6200;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  width: min(420px, calc(100% - 24px));
+  grid-template-columns: repeat(4, 1fr);
+  width: min(520px, calc(100% - 24px));
   margin-bottom: max(0.65rem, env(safe-area-inset-bottom, 0px));
   padding: 0.45rem 0.55rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
   border: 1px solid var(--surface-border);
@@ -2260,6 +2399,362 @@ body:has(.pwa-fullscreen) #pwaFullscreenClose {
   display: none;
 }
 
+/* Travel journal */
+.journal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 1rem;
+  height: calc(100dvh - 11rem);
+  min-height: 460px;
+  margin-top: 0.75rem;
+}
+
+.journal-map-wrap {
+  position: relative;
+  min-height: 0;
+  isolation: isolate;
+}
+
+.journal-map,
+.journal-map.leaflet-container {
+  height: 100%;
+  border: 1px solid var(--surface-border);
+  border-radius: 1rem;
+}
+
+.journal-map.is-picking {
+  cursor: crosshair;
+}
+
+.journal-hint {
+  top: 4rem;
+}
+
+.journal-side {
+  overflow-y: auto;
+  padding: 1rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 1rem;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+  scroll-margin-top: calc(var(--header-height) + env(safe-area-inset-top, 0px));
+}
+
+.journal-side h2 {
+  font-size: 1.35rem;
+  margin-bottom: 0.4rem;
+}
+
+.journal-title {
+  margin-top: 0.9rem;
+}
+
+.journal-muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.journal-account {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.journal-google {
+  width: 100%;
+  gap: 0.55rem;
+}
+
+.journal-or {
+  margin: 0.7rem 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.journal-actions,
+.journal-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.journal-actions {
+  margin: 0.9rem 0;
+}
+
+.journal-row {
+  flex-wrap: nowrap;
+}
+
+.journal-between {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.journal-status {
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.journal-status.is-error {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.journal-list,
+.journal-results {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-results:empty {
+  display: none;
+}
+
+.journal-item,
+.journal-results button {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 0.8rem;
+  background: var(--surface-fill);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.journal-results button {
+  font-size: 0.85rem;
+}
+
+.journal-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+}
+
+.journal-item:hover,
+.journal-results button:hover {
+  border-color: var(--accent);
+}
+
+.journal-thumb {
+  display: grid;
+  place-items: center;
+  flex: 0 0 4.5rem;
+  height: 3.5rem;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: var(--panel-strong);
+  font-size: 1.4rem;
+}
+
+.journal-thumb img,
+.journal-thumb video,
+.journal-draft-media img,
+.journal-draft-media video,
+.journal-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.journal-item-text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.journal-item-text span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.journal-notes {
+  margin: 0.9rem 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+.journal-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.journal-photo {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 0.7rem;
+  overflow: hidden;
+  background: var(--panel-strong);
+  cursor: zoom-in;
+}
+
+.journal-gallery .journal-wide {
+  grid-column: 1 / -1;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 0.7rem;
+  background: #000;
+}
+
+.journal-gallery video.journal-wide,
+.journal-gallery .journal-photo.journal-wide {
+  aspect-ratio: auto;
+  max-height: 70vh;
+}
+
+.journal-photo.journal-wide {
+  cursor: zoom-out;
+}
+
+.journal-form,
+.journal-field,
+.journal-form > label {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.journal-form {
+  gap: 0.9rem;
+  margin-top: 0.5rem;
+}
+
+.journal-form .journal-actions,
+.journal-form h2 {
+  margin: 0;
+}
+
+.journal-form label,
+.journal-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.journal-form input:not([type='file']),
+.journal-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--surface-border-strong);
+  border-radius: 0.7rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.journal-form textarea {
+  resize: vertical;
+}
+
+.journal-link {
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.journal-upload {
+  position: relative;
+}
+
+.journal-upload:focus-within {
+  outline: 3px solid var(--ring);
+}
+
+.journal-draft-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.journal-draft-grid:empty {
+  display: none;
+}
+
+.journal-draft-media {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: #000;
+}
+
+.journal-draft-media span {
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  color: #fff;
+  text-shadow: 0 1px 4px #000;
+}
+
+.journal-draft-media button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.journal-share-option {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 0.85rem;
+}
+
+.journal-share-option h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+@media (max-width: 900px) {
+  .journal-layout {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+    gap: 0.6rem;
+    margin-top: 0.5rem;
+  }
+
+  .journal-map-wrap {
+    height: 48dvh;
+    min-height: 280px;
+  }
+
+  .journal-hint {
+    top: 0.6rem;
+  }
+}
+
 /* Responsive */
 @media (max-width: 900px) {
   :root {
@@ -2313,6 +2808,20 @@ body:has(.pwa-fullscreen) #pwaFullscreenClose {
 
   .saved-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Icon-only controls keep search and controls on one row at medium widths. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  #view-explore .map-control-btn {
+    width: 2.6rem;
+    height: 2.6rem;
+    padding: 0;
+    justify-content: center;
+  }
+
+  #view-explore .map-control-label {
+    display: none;
   }
 }
 
@@ -2553,10 +3062,10 @@ body:has(.pwa-fullscreen) #pwaFullscreenClose {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
+    gap: 0.25rem;
     height: 2.3rem;
-    padding: 0 0.35rem;
-    font-size: 0.78rem;
+    padding: 0 0.15rem;
+    font-size: 0.74rem;
   }
 
   .nav-icon {
@@ -2600,6 +3109,22 @@ body:has(.pwa-fullscreen) #pwaFullscreenClose {
   .map-toast {
     top: 0.55rem;
     font-size: 0.72rem;
+  }
+
+  .explore-search {
+    top: 0.5rem;
+    left: 0.5rem;
+    right: 0.5rem;
+    width: calc(100% - 1rem);
+  }
+
+  .explore-search-box input {
+    font-size: 1rem; /* Prevents iOS from zooming on focus. */
+  }
+
+  #mapDiscoverHint,
+  #mapToast {
+    top: 3.6rem;
   }
 }
 
