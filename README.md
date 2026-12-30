@@ -50,6 +50,7 @@ src/
 ├── index.html
 ├── manifest.json
 ├── styles.css
+├── assets/geo/         # Local US state boundaries (GeoJSON)
 └── assets/icons/
 dist/                   # Build output (generated)
 ```

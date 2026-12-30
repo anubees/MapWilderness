@@ -1896,8 +1896,22 @@ button:focus-visible,
   color: var(--accent) !important;
 }
 
-.leaflet-control-attribution {
-  display: none !important;
+.leaflet-gl-layer {
+  pointer-events: none;
+}
+
+.leaflet-container .leaflet-control-attribution {
+  margin: 0 10px 8px 0;
+  padding: 1px 6px;
+  border-radius: 0.4rem;
+  background: rgba(6, 19, 24, 0.75);
+  color: #b8c4c9;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.leaflet-container .leaflet-control-attribution a {
+  color: inherit;
 }
 
 .mapwilderness-popup .leaflet-popup-content-wrapper {

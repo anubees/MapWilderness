@@ -26,8 +26,11 @@ export function usStateCodeFromGeoName(name: string): string | undefined {
   return US_STATE_NAME_TO_CODE[name];
 }
 
-export const US_STATES_GEOJSON_URL =
-  'https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json';
+/**
+ * Local copy of the US state boundaries (src/assets/geo/us-states.json).
+ * Source: https://raw.githubusercontent.com/PublicaMundi/MappingAPI/master/data/geojson/us-states.json
+ */
+export const US_STATES_GEOJSON_URL = 'assets/geo/us-states.json';
 
 /** Continental US + Alaska/Hawaii padding for initial map framing. */
 export const US_DEFAULT_BOUNDS: [[number, number], [number, number]] = [
