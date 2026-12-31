@@ -25,7 +25,29 @@ type FilterOptions = {
   difficulty?: string;
   favoritesOnly?: boolean;
   favoriteIds?: string[];
+  /** Keep hikes at or under this many miles. "Varies" is excluded. */
+  maxMiles?: number | null;
+  nearby?: { lat: number; lng: number; radiusMiles: number } | null;
 };
+
+/** Reads a catalog distance such as "6.5 miles". "Varies" returns null. */
+export function hikeMiles(distance: string): number | null {
+  const match = distance.trim().match(/^([\d.]+)\s*miles?$/i);
+  if (!match) return null;
+  const miles = Number(match[1]);
+  return Number.isFinite(miles) ? miles : null;
+}
+
+/** Straight-line distance in miles between two coordinates. */
+export function milesBetween(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 3958.8 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 /** Lowercases text and strips accents and punctuation so "haleakala" finds "Haleakalā". */
 function normalizeSearch(text: string): string {
@@ -93,6 +115,18 @@ function applyFilters(videos: VideoWithCategory[], options: FilterOptions): Vide
 
   if (options.stateCode) {
     results = results.filter(v => v.stateCode === options.stateCode);
+  }
+
+  if (options.maxMiles) {
+    results = results.filter(v => {
+      const miles = hikeMiles(v.distance);
+      return miles !== null && miles <= options.maxMiles!;
+    });
+  }
+
+  if (options.nearby) {
+    const { lat, lng, radiusMiles } = options.nearby;
+    results = results.filter(v => milesBetween(lat, lng, v.lat, v.lng) <= radiusMiles);
   }
 
   if (options.query?.trim()) {

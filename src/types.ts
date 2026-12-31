@@ -48,7 +48,13 @@ export interface AppState {
   selectedState: string | null;
   showAllStates: boolean;
   difficultyFilter: string;
+  /** Max hike length in miles, or "all". */
+  distanceFilter: string;
+  /** Radius in miles for the nearby filter, or null when it is off. */
+  nearbyMiles: number | null;
   favorites: string[];
+  /** Place ids the user wants to visit, separate from saved videos. */
+  wantToGo: string[];
   recentVideos: string[];
   selectedVideoId: string | null;
   playerStarted: boolean;

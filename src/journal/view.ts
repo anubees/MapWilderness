@@ -7,6 +7,7 @@ import {
 } from './cloud';
 import { buildShareFile, buildShareLink, clearShareLink, hasShareLink, liveShareToken, readShareFile, readShareLink, SharedJournal } from './share';
 import { clearTrips, deleteMissingTrips, deleteTrip, loadTrips, mediaFromFile, newId, parseYoutubeId, saveTrip, sortTrips, Trip, TripMedia } from './store';
+import { mapsDirectionsUrl } from '../maps-link';
 
 const NAME_KEY = 'journalName';
 const SIGNED_IN_KEY = 'journalSignedIn';
@@ -418,10 +419,11 @@ export class JournalView {
       <p class="journal-muted">${esc(tripMeta(t))}</p>
       ${t.notes ? `<p class="journal-notes">${esc(t.notes)}</p>` : ''}
       ${media ? `<div class="journal-gallery">${media}</div>` : ''}
-      ${this.shared ? '' : `<div class="journal-actions">
-        <button type="button" class="secondary-button compact-button" data-action="edit">Edit</button>
-        <button type="button" class="secondary-button compact-button danger-button" data-action="delete">Delete</button>
-      </div>`}`;
+      <div class="journal-actions">
+        <a class="secondary-button compact-button" href="${mapsDirectionsUrl(t.lat, t.lng)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>
+        ${this.shared ? '' : `<button type="button" class="secondary-button compact-button" data-action="edit">Edit</button>
+        <button type="button" class="secondary-button compact-button danger-button" data-action="delete">Delete</button>`}
+      </div>`;
   }
 
   private locationText(d: Draft): string {

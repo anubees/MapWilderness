@@ -17,6 +17,16 @@ export interface LocateResult {
   nearestDistanceKm?: number;
 }
 
+/** A journal trip shown on the Explore map as a visited pin. */
+export interface VisitedTrip {
+  id: string;
+  title: string;
+  place: string;
+  date: string;
+  lat: number;
+  lng: number;
+}
+
 interface LeafletMarker {
   addTo(map: LeafletMap): LeafletMarker;
   bindPopup(html: string, options?: Record<string, unknown>): LeafletMarker;
@@ -190,6 +200,11 @@ export class MapWildernessMap {
   private statesLoading = false;
   /** Last state the map was framed to — avoids refitting on filter-only updates. */
   private framedStateCode: string | null = null;
+  private visitedTrips: VisitedTrip[] = [];
+  private visitedMarkers = new Map<string, LeafletMarker>();
+  private onOpenJournal: (() => void) | null = null;
+  private statesReady: Promise<void> = Promise.resolve();
+  private resolveStatesReady: (() => void) | null = null;
 
   /** Create or update the map on first mount; subsequent calls sync markers and selection. */
   mount(
@@ -216,6 +231,7 @@ export class MapWildernessMap {
     this.currentVideos = videos;
 
     if (!this.map) {
+      this.statesReady = new Promise(resolve => { this.resolveStatesReady = resolve; });
       container.innerHTML = '';
       const isPhone = window.matchMedia('(max-width: 640px)').matches;
       this.map = L.map(container, {
@@ -256,6 +272,13 @@ export class MapWildernessMap {
           return;
         }
 
+        const journalBtn = (e.target as HTMLElement).closest('[data-open-journal]');
+        if (journalBtn) {
+          e.preventDefault();
+          this.onOpenJournal?.();
+          return;
+        }
+
         const target = (e.target as HTMLElement).closest('.map-popup-video[data-popup-video-id]');
         if (!target) return;
         e.preventDefault();
@@ -270,6 +293,7 @@ export class MapWildernessMap {
     }
 
     this.syncPlaceMarkers(videos);
+    this.syncVisitedMarkers();
     this.refreshStateStyles();
     if (selectedId) {
       this.highlightSelected(selectedId, false, false);
@@ -305,6 +329,7 @@ export class MapWildernessMap {
     if (!this.map || !this.container) return;
     this.closeAllPopups();
     this.syncPlaceMarkers(videos);
+    this.syncVisitedMarkers();
     this.refreshStateStyles();
     if (selectedId) {
       this.highlightSelected(selectedId, false, false);
@@ -343,6 +368,7 @@ export class MapWildernessMap {
   /** Closes every open place-marker popup. */
   private closeAllPopups(): void {
     this.placeMarkers.forEach(marker => marker.closePopup());
+    this.visitedMarkers.forEach(marker => marker.closePopup());
   }
 
   /** Leaflet popup options for a place (width varies for multi-video). */
@@ -388,6 +414,18 @@ export class MapWildernessMap {
   /** Frames the map to show all currently filtered videos. */
   fitAllWilderness(): void {
     this.fitToVideos(this.currentVideos);
+  }
+
+  /** Shows journal trips as visited pins on the Explore map. */
+  setVisitedTrips(trips: VisitedTrip[], onOpenJournal?: () => void): void {
+    this.visitedTrips = trips;
+    if (onOpenJournal) this.onOpenJournal = onOpenJournal;
+    this.syncVisitedMarkers();
+  }
+
+  /** Resolves after state boundaries have loaded or failed. */
+  whenStatesReady(): Promise<void> {
+    return this.statesReady;
   }
 
   /** Returns the US state code containing a lat/lng, if boundaries are loaded. */
@@ -441,6 +479,7 @@ export class MapWildernessMap {
           });
 
           this.syncPlaceMarkers(this.currentVideos);
+          this.syncVisitedMarkers();
         },
         (error) => {
           const messages: Record<number, string> = {
@@ -469,6 +508,12 @@ export class MapWildernessMap {
     this.clearUserLocation();
     this.placeMarkers.forEach(m => m.remove());
     this.placeMarkers.clear();
+    this.visitedMarkers.forEach(m => m.remove());
+    this.visitedMarkers.clear();
+    this.visitedTrips = [];
+    this.onOpenJournal = null;
+    this.resolveStatesReady?.();
+    this.resolveStatesReady = null;
     this.statesGeoLayer?.remove();
     this.statesGeoLayer = null;
     this.stateLayers.clear();
@@ -514,6 +559,8 @@ export class MapWildernessMap {
       })
       .finally(() => {
         this.statesLoading = false;
+        this.resolveStatesReady?.();
+        this.resolveStatesReady = null;
       });
   }
 
@@ -753,6 +800,72 @@ export class MapWildernessMap {
 
       this.placeMarkers.set(place.id, marker);
     }
+  }
+
+  /** Adds, updates, or removes visited journal pins. */
+  private syncVisitedMarkers(): void {
+    if (!this.map) return;
+
+    const visible = new Set(this.visitedTrips.map(t => t.id));
+    this.visitedMarkers.forEach((marker, id) => {
+      if (!visible.has(id)) {
+        marker.closePopup();
+        marker.remove();
+        this.visitedMarkers.delete(id);
+      }
+    });
+
+    for (const trip of this.visitedTrips) {
+      const popup = this.buildVisitedPopup(trip);
+      const existing = this.visitedMarkers.get(trip.id);
+      if (existing) {
+        existing.setLatLng([trip.lat, trip.lng]);
+        existing.bindPopup(popup, { className: 'mapwilderness-popup', maxWidth: 260, minWidth: 200 });
+        continue;
+      }
+
+      const marker = L.marker([trip.lat, trip.lng], {
+        icon: this.createVisitedIcon(),
+        riseOnHover: true,
+        zIndexOffset: 400,
+        title: trip.title,
+        alt: trip.title
+      })
+        .addTo(this.map)
+        .bindPopup(popup, { className: 'mapwilderness-popup', maxWidth: 260, minWidth: 200 });
+      this.visitedMarkers.set(trip.id, marker);
+    }
+  }
+
+  /** Orange pin used for places already in the travel journal. */
+  private createVisitedIcon(): unknown {
+    return L.divIcon({
+      className: 'wilderness-marker-wrap is-visited',
+      html: `
+        <div class="wilderness-marker" style="--marker-color:#f7a35c">
+          <svg class="wilderness-marker-pin" viewBox="0 0 28 36" aria-hidden="true">
+            <path d="M14 0C6.3 0 0 6.3 0 14c0 10.5 14 22 14 22s14-11.5 14-22C28 6.3 21.7 0 14 0z" fill="currentColor"/>
+            <circle cx="14" cy="14" r="4" fill="#fff"/>
+          </svg>
+        </div>`,
+      iconSize: [28, 36],
+      iconAnchor: [14, 36],
+      popupAnchor: [0, -34]
+    });
+  }
+
+  /** Popup for a visited journal trip. */
+  private buildVisitedPopup(trip: VisitedTrip): string {
+    const meta = [trip.place, trip.date].filter(Boolean).join(' · ');
+    return `
+      <div class="map-popup">
+        <div class="map-popup-body">
+          <span class="map-popup-region" style="color:#f7a35c">Visited</span>
+          <strong>${this.escapeHtml(trip.title)}</strong>
+          ${meta ? `<span class="map-popup-meta">${this.escapeHtml(meta)}</span>` : ''}
+          <button type="button" class="map-popup-watch" data-open-journal>Open journal</button>
+        </div>
+      </div>`;
   }
 
   /** Updates marker icons/popups for the selected video id. */

@@ -2,13 +2,15 @@
  * Main UI shell — explore map + carousel, watch view, and saved wilderness.
  * Persists filters, favorites, and recents to localStorage.
  */
-import { WILDERNESS_CATEGORIES, filterVideoSets, findVideoById, getAllVideos, getCategoryColor, getStateCodesFromVideos, rankSearchResults, VideoWithCategory } from './data';
+import { WILDERNESS_CATEGORIES, filterVideoSets, findVideoById, getAllVideos, getCategoryColor, getStateCodesFromVideos, milesBetween, rankSearchResults, VideoWithCategory } from './data';
 import { formatDistance, MapWildernessMap } from './map';
 import { getPlaceForVideo, groupByPlace } from './places';
 import { getVideoAreaLabel } from './geo/area-labels';
 import { AppState, AppView } from './types';
 import { authReturnPending } from './journal/cloud';
 import { hasShareLink, JournalView } from './journal/view';
+import { loadTrips, Trip } from './journal/store';
+import { mapsDirectionsUrl } from './maps-link';
 
 type VideoWithRegion = VideoWithCategory;
 
@@ -19,9 +21,22 @@ const DIFFICULTY_FILTERS = [
   { id: 'hard', label: 'Hard', dotClass: 'map-legend-dot-hard' }
 ] as const;
 
+const DISTANCE_FILTERS = [
+  { id: 'all', label: 'Any' },
+  { id: '5', label: 'Under 5 mi' },
+  { id: '10', label: 'Under 10 mi' }
+] as const;
+
+const NEARBY_FILTERS = [
+  { id: 'all', label: 'Anywhere', miles: null },
+  { id: '50', label: 'Within 50 mi', miles: 50 },
+  { id: '100', label: 'Within 100 mi', miles: 100 }
+] as const;
+
 /** localStorage keys for user data that survives reloads. */
 const STORAGE_KEYS = {
   favorites: 'favorites',
+  wantToGo: 'wantToGo',
   recent: 'recentVideos',
   filters: 'filterPrefs'
 };
@@ -36,6 +51,9 @@ export class UIRenderer {
   private scopeBeforeSearch: { selectedState: string | null; showAllStates: boolean } | null = null;
   private mapWilderness = new MapWildernessMap();
   private journal = new JournalView();
+  private nearbyOrigin: { lat: number; lng: number } | null = null;
+  private journalTrips: Trip[] = [];
+  private visitedStates: string[] = [];
 
   /** Loads persisted state from localStorage and renders the app shell. */
   constructor(appElement: HTMLElement) {
@@ -47,8 +65,12 @@ export class UIRenderer {
       selectedState: null,
       showAllStates: false,
       difficultyFilter: savedFilters.difficultyFilter ?? 'all',
+      distanceFilter: savedFilters.distanceFilter ?? 'all',
+      nearbyMiles: null,
       // Drop ids of videos that have since been removed from the catalog.
       favorites: (JSON.parse(localStorage.getItem(STORAGE_KEYS.favorites) ?? '[]') as string[]).filter(id => findVideoById(id)),
+      wantToGo: (JSON.parse(localStorage.getItem(STORAGE_KEYS.wantToGo) ?? '[]') as string[])
+        .filter(placeId => getAllVideos().some(v => v.placeId === placeId)),
       recentVideos: (JSON.parse(localStorage.getItem(STORAGE_KEYS.recent) ?? '[]') as string[]).filter(id => findVideoById(id)),
       selectedVideoId: savedFilters.selectedVideoId ?? null,
       playerStarted: false,
@@ -56,6 +78,7 @@ export class UIRenderer {
     };
     this.setupEventListeners();
     this.render();
+    void this.refreshVisited();
 
     const openSharedJournal = () => {
       if (!hasShareLink()) return;
@@ -81,7 +104,7 @@ export class UIRenderer {
 
   /** True before the user picks a state or chooses all states — map stays empty with a hint. */
   private isDiscoveryMode(): boolean {
-    return !this.state.selectedState && !this.state.showAllStates;
+    return !this.state.selectedState && !this.state.showAllStates && !this.state.nearbyMiles;
   }
 
   /** State codes that have at least one catalog video (for clickable states in discovery mode). */
@@ -95,12 +118,25 @@ export class UIRenderer {
       return { preferred: [], curated: [] };
     }
 
-    return filterVideoSets({
+    const maxMiles = this.state.distanceFilter === 'all' ? null : Number(this.state.distanceFilter);
+    const sets = filterVideoSets({
       query: this.searchQuery,
       categoryId: this.state.currentCategory,
       stateCode: this.state.selectedState,
-      difficulty: this.state.difficultyFilter
+      difficulty: this.state.difficultyFilter,
+      maxMiles,
+      nearby: this.state.nearbyMiles && this.nearbyOrigin
+        ? { ...this.nearbyOrigin, radiusMiles: this.state.nearbyMiles }
+        : null
     });
+    if (!this.nearbyOrigin || !this.state.nearbyMiles) return sets;
+    const byDistance = (a: VideoWithRegion, b: VideoWithRegion) =>
+      milesBetween(this.nearbyOrigin!.lat, this.nearbyOrigin!.lng, a.lat, a.lng) -
+      milesBetween(this.nearbyOrigin!.lat, this.nearbyOrigin!.lng, b.lat, b.lng);
+    return {
+      preferred: [...sets.preferred].sort(byDistance),
+      curated: [...sets.curated].sort(byDistance)
+    };
   }
 
   /** Combined filtered list (preferred first) for map markers and lookups. */
@@ -121,6 +157,7 @@ export class UIRenderer {
       currentCategory: this.state.currentCategory,
       selectedState: this.state.selectedState,
       difficultyFilter: this.state.difficultyFilter,
+      distanceFilter: this.state.distanceFilter,
       selectedVideoId: this.state.selectedVideoId
     }));
   }
@@ -144,6 +181,7 @@ export class UIRenderer {
     this.restorePlayer();
     this.updateStatusBadge();
     this.setView(this.state.activeView, false);
+    void this.refreshVisited();
     requestAnimationFrame(() => {
       this.mapWilderness.invalidateSize();
       window.setTimeout(() => this.mapWilderness.invalidateSize(), 150);
@@ -260,7 +298,7 @@ export class UIRenderer {
                     <p class="carousel-subtitle">
                       <span id="resultCount" aria-live="polite">${filtered.length}</span> videos
                       · <span id="placeCount">${groupByPlace(filtered).length}</span> places
-                      ${this.state.selectedState ? `<span class="carousel-state-note"> · in ${this.escapeHtml(getVideoAreaLabel('us', this.state.selectedState))}</span>` : ''}
+                      ${this.exploreScopeNote()}
                     </p>
                   </div>
                   <div class="carousel-nav-buttons">
@@ -289,9 +327,17 @@ export class UIRenderer {
             <button id="reset-data-button" class="secondary-button compact-button danger-button" type="button">Reset data</button>
           </div>
 
+          <div class="saved-visited" id="savedVisited">${this.visitedSummaryHtml()}</div>
+
           <div class="saved-grid">
             <div class="saved-block">
-              <h3>Favorites <span class="count-badge">${this.state.favorites.length}</span></h3>
+              <h3>Want to go <span class="count-badge" id="wantToGoCount">${this.state.wantToGo.length}</span></h3>
+              <div id="wantToGoList" class="wilderness-list compact-saved">
+                ${this.buildWantToGoList()}
+              </div>
+            </div>
+            <div class="saved-block">
+              <h3>Favorites <span class="count-badge" id="favoritesCount">${this.state.favorites.length}</span></h3>
               <div id="favoritesList" class="wilderness-list compact-saved">
                 ${this.buildSavedList(this.state.favorites)}
               </div>
@@ -348,6 +394,7 @@ export class UIRenderer {
 
     const regionColor = getCategoryColor(selected.category);
     const isFavorite = this.state.favorites.includes(selected.id);
+    const wantsToGo = this.state.wantToGo.includes(selected.placeId);
     const place = getPlaceForVideo(selected.id, this.getFilteredVideos());
     const difficultyClass = selected.difficulty.toLowerCase();
 
@@ -413,7 +460,11 @@ export class UIRenderer {
               <button id="favorite-route-button" class="secondary-button ${isFavorite ? 'is-saved' : ''}" type="button">
                 ${isFavorite ? '★ Saved' : '☆ Save'}
               </button>
+              <button type="button" id="wantToGoButton" class="secondary-button ${wantsToGo ? 'is-saved' : ''}">
+                ${wantsToGo ? 'On my list' : 'Want to go'}
+              </button>
               <button type="button" id="viewOnMapButton" class="secondary-button">View on map</button>
+              <a class="secondary-button" id="openMapsButton" href="${mapsDirectionsUrl(selected.lat, selected.lng)}" target="_blank" rel="noopener noreferrer">Open in Maps</a>
               <button type="button" id="beenHereButton" class="secondary-button">I’ve been here</button>
             </div>
           </div>
@@ -467,6 +518,29 @@ export class UIRenderer {
             `).join('')}
           </div>
         </div>
+        <div class="map-legend-length-row">
+          <span class="map-legend-title">Length</span>
+          <div class="map-legend-items" role="group" aria-label="Hike length">
+            ${DISTANCE_FILTERS.map(d => `
+              <button type="button" class="map-legend-btn map-length-btn ${this.state.distanceFilter === d.id ? 'active' : ''}"
+                data-distance="${d.id}">
+                ${d.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="map-legend-nearby-row">
+          <span class="map-legend-title">Nearby</span>
+          <div class="map-legend-items" role="group" aria-label="Nearby wilderness">
+            ${NEARBY_FILTERS.map(d => `
+              <button type="button" class="map-legend-btn map-nearby-btn ${
+                (d.miles === null && !this.state.nearbyMiles) || d.miles === this.state.nearbyMiles ? 'active' : ''
+              }" data-nearby="${d.id}">
+                ${d.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
       </div>`;
   }
 
@@ -474,7 +548,9 @@ export class UIRenderer {
   private buildWildernessCarousel(preferred: VideoWithRegion[], curated: VideoWithRegion[]): string {
     const all = [...preferred, ...curated];
     if (all.length === 0) {
-      const hint = this.searchQuery ? 'Try a different search, or clear your filters.' : 'Try another category or difficulty.';
+      const hint = this.searchQuery
+        ? 'Try a different search, or clear your filters.'
+        : 'Try another category, difficulty, length, or nearby range.';
       return `<div class="carousel-empty"><strong>No wilderness match</strong><p>${hint}</p></div>`;
     }
 
@@ -610,6 +686,42 @@ export class UIRenderer {
     return items.map(v => this.buildWildernessListItem(v)).join('');
   }
 
+  /** HTML for places the user wants to visit. */
+  private buildWantToGoList(): string {
+    const items = this.state.wantToGo
+      .map(placeId => getAllVideos().find(v => v.placeId === placeId))
+      .filter((v): v is VideoWithRegion => Boolean(v));
+
+    if (items.length === 0) {
+      return '<p class="local-empty">No places on your list yet</p>';
+    }
+
+    return items.map(v => this.buildWildernessListItem(v)).join('');
+  }
+
+  /** Scope note for the carousel header. */
+  private exploreScopeNote(): string {
+    if (this.state.nearbyMiles) {
+      return `<span class="carousel-state-note"> · within ${this.state.nearbyMiles} mi</span>`;
+    }
+    if (this.state.selectedState) {
+      return `<span class="carousel-state-note"> · in ${this.escapeHtml(getVideoAreaLabel('us', this.state.selectedState))}</span>`;
+    }
+    return '';
+  }
+
+  /** Summary of journal trips and states already hiked. */
+  private visitedSummaryHtml(): string {
+    if (this.journalTrips.length === 0) {
+      return '<p class="saved-visited-copy">Places you add to the journal show up on the Explore map.</p>';
+    }
+    const trips = `${this.journalTrips.length} journal trip${this.journalTrips.length === 1 ? '' : 's'}`;
+    const states = this.visitedStates.length
+      ? `${this.visitedStates.length} state${this.visitedStates.length === 1 ? '' : 's'} hiked`
+      : 'Visited pins on the map';
+    return `<p class="saved-visited-copy"><strong>${trips}</strong> · ${states}. Orange pins on Explore are places you have been.</p>`;
+  }
+
   /** YouTube nocookie embed URL with player params. */
   private buildEmbedUrl(youtubeId: string, autoplay: boolean): string {
     const url = new URL(`https://www.youtube-nocookie.com/embed/${youtubeId}`);
@@ -708,10 +820,12 @@ export class UIRenderer {
 
     if (view === 'explore') {
       requestAnimationFrame(() => this.mapWilderness.invalidateSize());
+      void this.refreshVisited();
     }
+    if (view === 'saved') void this.refreshVisited();
     if (view === 'journal') {
       if (persist) window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-      void this.journal.show();
+      void this.journal.show().then(() => this.refreshVisited());
     } else {
       this.journal.hide();
     }
@@ -803,6 +917,8 @@ export class UIRenderer {
     this.resetSearch();
     this.state.selectedState = stateCode;
     this.state.showAllStates = false;
+    this.state.nearbyMiles = null;
+    this.updateNearbyFilterUi();
     this.persistFilters();
     this.updateStateFilterUi();
     this.updateExploreContent({ fitMap: false, scrollCarousel: !wasDiscovering });
@@ -814,6 +930,8 @@ export class UIRenderer {
     this.resetSearch();
     this.state.selectedState = null;
     this.state.showAllStates = true;
+    this.state.nearbyMiles = null;
+    this.updateNearbyFilterUi();
     this.persistFilters();
     this.updateStateFilterUi();
     this.updateExploreContent({ fitMap: true, scrollCarousel: !wasDiscovering });
@@ -869,7 +987,8 @@ export class UIRenderer {
     for (const v of ranked) places.set(v.placeId, [...(places.get(v.placeId) ?? []), v]);
 
     if (places.size === 0) {
-      const filtered = this.state.currentCategory || this.state.difficultyFilter !== 'all';
+      const filtered = this.state.currentCategory || this.state.difficultyFilter !== 'all'
+        || this.state.distanceFilter !== 'all' || Boolean(this.state.nearbyMiles);
       results.innerHTML = `<p class="explore-search-empty">No matches for “${this.escapeHtml(this.searchQuery)}”.${filtered ? ' Try clearing your filters.' : ''}</p>`;
     } else {
       const items = [...places.values()].slice(0, 6).map(([v, ...rest]) => {
@@ -960,7 +1079,7 @@ export class UIRenderer {
   /** Updates active state on the “All states” legend control. */
   private updateStateFilterUi(): void {
     document.querySelectorAll('.map-state-btn').forEach(btn => {
-      btn.classList.toggle('active', this.state.showAllStates && !this.state.selectedState);
+      btn.classList.toggle('active', this.state.showAllStates && !this.state.selectedState && !this.state.nearbyMiles);
     });
   }
 
@@ -970,6 +1089,79 @@ export class UIRenderer {
       const id = (btn as HTMLElement).dataset.difficulty ?? 'all';
       btn.classList.toggle('active', id === this.state.difficultyFilter);
     });
+  }
+
+  /** Updates active styling on hike-length legend buttons. */
+  private updateDistanceFilterUi(): void {
+    document.querySelectorAll('.map-length-btn').forEach(btn => {
+      const id = (btn as HTMLElement).dataset.distance ?? 'all';
+      btn.classList.toggle('active', id === this.state.distanceFilter);
+    });
+  }
+
+  /** Updates active styling on nearby legend buttons. */
+  private updateNearbyFilterUi(): void {
+    document.querySelectorAll('.map-nearby-btn').forEach(btn => {
+      const miles = (btn as HTMLElement).dataset.nearby === 'all' ? null : Number((btn as HTMLElement).dataset.nearby);
+      btn.classList.toggle('active', miles === this.state.nearbyMiles);
+    });
+  }
+
+  /** Reloads journal trips and paints visited pins plus the states-hiked count. */
+  private async refreshVisited(): Promise<void> {
+    this.journalTrips = await loadTrips().catch(() => []);
+    await this.mapWilderness.whenStatesReady().catch(() => undefined);
+    const states = new Set<string>();
+    for (const trip of this.journalTrips) {
+      const code = this.mapWilderness.findStateCodeAt(trip.lat, trip.lng);
+      if (code) states.add(code);
+    }
+    this.visitedStates = [...states].sort();
+    this.mapWilderness.setVisitedTrips(this.journalTrips, () => this.setView('journal'));
+    const summary = document.getElementById('savedVisited');
+    if (summary) summary.innerHTML = this.visitedSummaryHtml();
+  }
+
+  /** Adds or removes a place from the want-to-go list. */
+  private toggleWantToGo(placeId: string): void {
+    const index = this.state.wantToGo.indexOf(placeId);
+    if (index > -1) this.state.wantToGo.splice(index, 1);
+    else this.state.wantToGo.push(placeId);
+    localStorage.setItem(STORAGE_KEYS.wantToGo, JSON.stringify(this.state.wantToGo));
+  }
+
+  /** Turns the nearby filter on after reading the user's location. */
+  private async setNearbyFilter(miles: number | null): Promise<void> {
+    if (!miles) {
+      this.state.nearbyMiles = null;
+      this.nearbyOrigin = null;
+      this.updateNearbyFilterUi();
+      this.updateStateFilterUi();
+      this.updateExploreContent({ fitMap: true, scrollCarousel: false });
+      return;
+    }
+
+    try {
+      const result = await this.mapWilderness.locateUser();
+      this.nearbyOrigin = { lat: result.lat, lng: result.lng };
+      this.state.nearbyMiles = miles;
+      this.state.selectedState = null;
+      this.state.showAllStates = true;
+      this.resetSearch();
+      this.persistFilters();
+      this.updateNearbyFilterUi();
+      this.updateStateFilterUi();
+      this.updateExploreContent({ fitMap: true, scrollCarousel: false });
+      const count = this.getFilteredVideos().length;
+      this.showMapToast(count
+        ? `Showing ${count} wilderness video${count === 1 ? '' : 's'} within ${miles} miles`
+        : `No wilderness videos within ${miles} miles`);
+    } catch (err) {
+      this.state.nearbyMiles = null;
+      this.nearbyOrigin = null;
+      this.updateNearbyFilterUi();
+      this.showMapToast(err instanceof Error ? err.message : 'Could not get location', 'error');
+    }
   }
 
   /** Syncs discovery vs explore layout (banner, videos panel, scroll cue). */
@@ -991,9 +1183,7 @@ export class UIRenderer {
 
     const stateNote = this.searchQuery
       ? `<span class="carousel-state-note"> · matching “${this.escapeHtml(this.searchQuery)}”</span>`
-      : this.state.selectedState
-        ? `<span class="carousel-state-note"> · in ${this.escapeHtml(getVideoAreaLabel('us', this.state.selectedState))}</span>`
-        : '';
+      : this.exploreScopeNote();
 
     const places = groupByPlace(filtered).length;
     subtitle.innerHTML = `
@@ -1006,11 +1196,9 @@ export class UIRenderer {
     const { preferred, curated } = this.getFilteredVideoSets();
     const filtered = [...preferred, ...curated];
 
+    // Filters can hide the open video. Keep it selected so Watch actions still work.
     if (this.state.selectedVideoId && !filtered.some(v => v.id === this.state.selectedVideoId)) {
-      this.state.selectedVideoId = null;
-      this.persistFilters();
       this.updateListSelection();
-      this.updateNavDot();
     }
 
     const carousel = document.getElementById('wildernessCarousel');
@@ -1176,11 +1364,13 @@ export class UIRenderer {
     });
 
     document.getElementById('reset-data-button')?.addEventListener('click', () => {
-      if (!confirm('Clear favorites, recent videos, and preferences?')) return;
+      if (!confirm('Clear favorites, want-to-go places, recent videos, and preferences?')) return;
       localStorage.removeItem(STORAGE_KEYS.favorites);
+      localStorage.removeItem(STORAGE_KEYS.wantToGo);
       localStorage.removeItem(STORAGE_KEYS.recent);
       localStorage.removeItem(STORAGE_KEYS.filters);
       this.state.favorites = [];
+      this.state.wantToGo = [];
       this.state.recentVideos = [];
       this.state.selectedVideoId = null;
       this.state.playerStarted = false;
@@ -1188,6 +1378,9 @@ export class UIRenderer {
       this.state.selectedState = null;
       this.state.showAllStates = false;
       this.state.difficultyFilter = 'all';
+      this.state.distanceFilter = 'all';
+      this.state.nearbyMiles = null;
+      this.nearbyOrigin = null;
       this.state.activeView = 'explore';
       this.resetSearch();
       this.render();
@@ -1265,6 +1458,23 @@ export class UIRenderer {
           return;
         }
 
+        const distance = (btn as HTMLElement).dataset.distance;
+        if (distance !== undefined) {
+          this.state.distanceFilter = distance;
+          this.persistFilters();
+          this.updateDistanceFilterUi();
+          this.updateExploreContent({ scrollCarousel: false });
+          (btn as HTMLButtonElement).blur();
+          return;
+        }
+
+        const nearby = (btn as HTMLElement).dataset.nearby;
+        if (nearby !== undefined) {
+          void this.setNearbyFilter(nearby === 'all' ? null : Number(nearby));
+          (btn as HTMLButtonElement).blur();
+          return;
+        }
+
         const category = (btn as HTMLElement).dataset.category ?? '';
         this.state.currentCategory = category || null;
         this.persistFilters();
@@ -1304,8 +1514,18 @@ export class UIRenderer {
       // Stop the video so it doesn't keep playing behind the journal.
       const shell = document.getElementById('playerShell');
       if (shell && this.state.playerStarted) this.loadPlayer(shell, video, false);
+      if (this.state.wantToGo.includes(video.placeId)) this.toggleWantToGo(video.placeId);
+      this.refreshWantToGoList();
       this.setView('journal');
       void this.journal.startTripAt(name, name === area ? area : `${name}, ${area}`, video.lat, video.lng);
+    });
+
+    document.getElementById('wantToGoButton')?.addEventListener('click', () => {
+      const video = this.getSelectedVideo();
+      if (!video) return;
+      this.toggleWantToGo(video.placeId);
+      this.updateWatchPanel();
+      this.refreshWantToGoList();
     });
 
     document.getElementById('favorite-route-button')?.addEventListener('click', () => {
@@ -1313,12 +1533,21 @@ export class UIRenderer {
       this.toggleFavorite(this.state.selectedVideoId);
       this.updateWatchPanel();
       this.updateExploreContent();
-      const favCount = document.querySelector('.count-badge');
+      const favCount = document.getElementById('favoritesCount');
       if (favCount) favCount.textContent = String(this.state.favorites.length);
       const favList = document.getElementById('favoritesList');
       if (favList) favList.innerHTML = this.buildSavedList(this.state.favorites);
       this.attachListHandlers();
     });
+  }
+
+  /** Refreshes the Saved tab want-to-go list after a toggle. */
+  private refreshWantToGoList(): void {
+    const count = document.getElementById('wantToGoCount');
+    if (count) count.textContent = String(this.state.wantToGo.length);
+    const list = document.getElementById('wantToGoList');
+    if (list) list.innerHTML = this.buildWantToGoList();
+    this.attachListHandlers();
   }
 
   /** Handlers for locate, fit-all, and map maximize controls. */

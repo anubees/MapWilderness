@@ -768,7 +768,9 @@ body.map-is-maximized .bottom-nav {
 
 .map-legend-row,
 .map-legend-state-row,
-.map-legend-difficulty-row {
+.map-legend-difficulty-row,
+.map-legend-length-row,
+.map-legend-nearby-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -776,7 +778,9 @@ body.map-is-maximized .bottom-nav {
 }
 
 .map-legend-state-row,
-.map-legend-difficulty-row {
+.map-legend-difficulty-row,
+.map-legend-length-row,
+.map-legend-nearby-row {
   padding-top: 0.25rem;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -1660,7 +1664,8 @@ body.map-is-maximized .bottom-nav {
   gap: 0.55rem;
 }
 
-.detail-actions-secondary .secondary-button.is-saved {
+.detail-actions-secondary .secondary-button.is-saved,
+#wantToGoButton.is-saved {
   border-color: rgba(247, 200, 115, 0.55);
   color: var(--sunset);
 }
@@ -1822,10 +1827,31 @@ body.map-is-maximized .bottom-nav {
   margin-bottom: 0.75rem;
 }
 
+.saved-visited {
+  margin-bottom: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(247, 163, 92, 0.28);
+  border-radius: 1.1rem;
+  background: rgba(247, 163, 92, 0.08);
+}
+
+.saved-visited-copy {
+  margin: 0;
+  color: var(--muted);
+}
+
+.saved-visited-copy strong {
+  color: var(--text);
+}
+
 .saved-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.saved-grid .saved-block:last-child {
+  grid-column: 1 / -1;
 }
 
 .saved-block {
@@ -2985,7 +3011,9 @@ body:has(.pwa-fullscreen) #pwaFullscreenClose {
 
   .map-legend-row,
   .map-legend-state-row,
-  .map-legend-difficulty-row {
+  .map-legend-difficulty-row,
+  .map-legend-length-row,
+  .map-legend-nearby-row {
     flex-wrap: nowrap;
     gap: 0.4rem;
     min-width: 0;
@@ -2996,8 +3024,15 @@ body:has(.pwa-fullscreen) #pwaFullscreenClose {
   .map-legend-row .map-legend-title,
   .map-legend-state-row .map-legend-title,
   .map-legend-difficulty-row .map-legend-title,
+  .map-legend-length-row .map-legend-title,
+  .map-legend-nearby-row .map-legend-title,
   .map-difficulty-btn .map-legend-dot {
     display: none;
+  }
+
+  .map-legend-length-row,
+  .map-legend-nearby-row {
+    grid-column: 1 / -1;
   }
 
   .map-difficulty-suffix {
