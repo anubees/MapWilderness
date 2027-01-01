@@ -2,6 +2,7 @@
  * Header theme preview — cycles APP_THEMES and writes CSS custom properties to :root.
  * Selection is stored in localStorage and applied early via inline script in index.html.
  */
+import { THEME_CHANGE_EVENT } from './basemap';
 import { APP_THEME_DEFINITIONS, ThemeTokens } from './themes.config';
 
 export interface AppTheme {
@@ -106,6 +107,8 @@ function applyTheme(index: number): void {
       `Preview theme: ${theme.name}, ${index + 1} of ${THEME_COUNT}`
     );
   }
+
+  window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
 }
 
 /** Bootstraps the theme from storage and wires prev/next controls. */

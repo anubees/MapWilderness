@@ -1,5 +1,5 @@
 /** Worldwide Leaflet map for the travel journal, independent of the Explore map. */
-import { addBasemap } from '../basemap';
+import { addBasemap, BasemapHandle } from '../basemap';
 import { Trip } from './store';
 
 interface LatLng { lat: number; lng: number }
@@ -42,6 +42,7 @@ export class JournalMap {
   private map: MapInstance | null = null;
   private markers: Marker[] = [];
   private draft: Marker | null = null;
+  private basemap: BasemapHandle | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -55,7 +56,7 @@ export class JournalMap {
     const map = L.map(container, { zoomControl: false, minZoom: 2, maxZoom: 17, zoomSnap: 0.5, worldCopyJump: true });
     map.setView([37, -96], 3);
     this.map = map;
-    addBasemap(map, () => this.map === map);
+    this.basemap = addBasemap(map, () => this.map === map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.on('click', e => {
       const lng = ((((e.latlng.lng + 180) % 360) + 360) % 360) - 180;
@@ -106,6 +107,8 @@ export class JournalMap {
   }
 
   destroy(): void {
+    this.basemap?.destroy();
+    this.basemap = null;
     this.map?.remove();
     this.map = null;
     this.markers = [];

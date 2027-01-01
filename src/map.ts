@@ -2,7 +2,7 @@
  * Leaflet map — state/region boundaries, place markers, geolocation, and popups.
  * One marker per placeId; multiple videos at the same spot share a marker with a count badge.
  */
-import { addBasemap } from './basemap';
+import { addBasemap, BasemapHandle, isLightMapTheme, THEME_CHANGE_EVENT } from './basemap';
 import { getCategoryColor } from './data';
 import { DEFAULT_MAP_REGION, MapRegion } from './geo/regions.config';
 import { groupByPlace, PlaceGroup } from './places';
@@ -205,6 +205,8 @@ export class MapWildernessMap {
   private onOpenJournal: (() => void) | null = null;
   private statesReady: Promise<void> = Promise.resolve();
   private resolveStatesReady: (() => void) | null = null;
+  private basemap: BasemapHandle | null = null;
+  private onThemeChange: (() => void) | null = null;
 
   /** Create or update the map on first mount; subsequent calls sync markers and selection. */
   mount(
@@ -246,7 +248,9 @@ export class MapWildernessMap {
       });
 
       const created = this.map;
-      addBasemap(created, () => this.map === created);
+      this.basemap = addBasemap(created, () => this.map === created);
+      this.onThemeChange = () => this.refreshStateStyles();
+      window.addEventListener(THEME_CHANGE_EVENT, this.onThemeChange);
 
       L.control.zoom({ position: 'bottomright' }).addTo(this.map);
 
@@ -517,6 +521,12 @@ export class MapWildernessMap {
     this.statesGeoLayer?.remove();
     this.statesGeoLayer = null;
     this.stateLayers.clear();
+    if (this.onThemeChange) {
+      window.removeEventListener(THEME_CHANGE_EVENT, this.onThemeChange);
+      this.onThemeChange = null;
+    }
+    this.basemap?.destroy();
+    this.basemap = null;
     this.map?.remove();
     this.map = null;
     this.container = null;
@@ -584,11 +594,13 @@ export class MapWildernessMap {
     const selected = code === this.selectedState;
     const filteredOut = Boolean(this.selectedState && code && code !== this.selectedState);
 
+    const light = isLightMapTheme();
+
     if (this.discoveryMode) {
       return {
-        fillColor: '#1a2a33',
-        fillOpacity: hasCatalog ? 0.1 : 0.03,
-        color: '#2a3d48',
+        fillColor: light ? '#8aa0aa' : '#1a2a33',
+        fillOpacity: hasCatalog ? (light ? 0.18 : 0.1) : 0.03,
+        color: light ? '#6d828c' : '#2a3d48',
         weight: 1,
         interactive: hasCatalog
       };
@@ -597,8 +609,8 @@ export class MapWildernessMap {
     if (selected) {
       return {
         fillColor: '#52d593',
-        fillOpacity: 0.38,
-        color: '#52d593',
+        fillOpacity: light ? 0.32 : 0.38,
+        color: light ? '#1f7a52' : '#52d593',
         weight: 2.5,
         interactive: hasWilderness
       };
@@ -606,9 +618,9 @@ export class MapWildernessMap {
 
     if (filteredOut || !hasWilderness) {
       return {
-        fillColor: '#152028',
+        fillColor: light ? '#c5d0d6' : '#152028',
         fillOpacity: filteredOut ? 0.03 : 0.04,
-        color: '#1e2d36',
+        color: light ? '#9aadb6' : '#1e2d36',
         weight: 1,
         interactive: hasWilderness
       };
@@ -617,17 +629,17 @@ export class MapWildernessMap {
     if (!this.selectedState) {
       return {
         fillColor: '#68d8ff',
-        fillOpacity: 0.2,
-        color: '#3d6878',
+        fillOpacity: light ? 0.22 : 0.2,
+        color: light ? '#3d7a94' : '#3d6878',
         weight: 1,
         interactive: true
       };
     }
 
     return {
-      fillColor: '#2a4550',
-      fillOpacity: 0.22,
-      color: '#3d6878',
+      fillColor: light ? '#7f9eaa' : '#2a4550',
+      fillOpacity: light ? 0.18 : 0.22,
+      color: light ? '#3d7a94' : '#3d6878',
       weight: 1,
       interactive: true
     };
