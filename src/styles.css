@@ -379,8 +379,8 @@ h3 {
   background: linear-gradient(
     180deg,
     transparent 0%,
-    rgba(6, 19, 24, 0.45) 24%,
-    rgba(6, 19, 24, 0.94) 100%
+    color-mix(in srgb, var(--bg) 45%, transparent) 24%,
+    color-mix(in srgb, var(--bg) 94%, transparent) 100%
   );
   pointer-events: none;
 }
@@ -411,8 +411,8 @@ h3 {
   max-width: min(24rem, calc(100% - 7rem));
   padding: 0.5rem 0.95rem;
   border-radius: 999px;
-  border: 1px solid rgba(104, 216, 255, 0.35);
-  background: rgba(6, 19, 24, 0.88);
+  border: 1px solid color-mix(in srgb, var(--sky) 35%, transparent);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
   backdrop-filter: blur(12px);
   color: var(--muted);
   font-size: 0.76rem;
@@ -435,8 +435,8 @@ h3 {
   padding: 0.45rem 0.9rem;
   max-width: min(22rem, calc(100% - 1rem));
   border-radius: 999px;
-  border: 1px solid rgba(82, 213, 147, 0.35);
-  background: rgba(6, 19, 24, 0.88);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
   color: var(--accent);
   font-size: 0.74rem;
   font-weight: 800;
@@ -547,9 +547,9 @@ body.map-is-maximized .bottom-nav {
   gap: 0.45rem;
   min-height: 2.35rem;
   padding: 0.45rem 0.8rem;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--surface-border-strong);
   border-radius: 999px;
-  background: rgba(6, 19, 24, 0.82);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
   backdrop-filter: blur(12px);
   color: var(--text);
   font-size: 0.78rem;
@@ -560,8 +560,8 @@ body.map-is-maximized .bottom-nav {
 }
 
 .map-control-btn:hover:not(:disabled) {
-  border-color: rgba(104, 216, 255, 0.55);
-  background: rgba(13, 34, 41, 0.92);
+  border-color: var(--sky);
+  background: var(--panel);
   transform: translateY(-1px);
 }
 
@@ -588,8 +588,8 @@ body.map-is-maximized .bottom-nav {
   max-width: min(22rem, calc(100% - 2rem));
   padding: 0.55rem 0.9rem;
   border-radius: 999px;
-  background: rgba(13, 34, 41, 0.94);
-  border: 1px solid rgba(82, 213, 147, 0.45);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--text);
   font-size: 0.78rem;
   font-weight: 700;
@@ -762,7 +762,7 @@ body.map-is-maximized .bottom-nav {
   align-items: stretch;
   gap: 0.4rem;
   padding: 0.5rem 0.75rem;
-  background: rgba(6, 19, 24, 0.92);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
   backdrop-filter: blur(12px);
 }
 
@@ -782,7 +782,7 @@ body.map-is-maximized .bottom-nav {
 .map-legend-length-row,
 .map-legend-nearby-row {
   padding-top: 0.25rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--surface-border);
 }
 
 .map-legend-title {
@@ -2044,16 +2044,16 @@ button:focus-visible,
 .leaflet-control-zoom {
   margin-bottom: 10px !important;
   margin-right: 10px !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid var(--surface-border-strong) !important;
   border-radius: 0.75rem !important;
   overflow: hidden;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35) !important;
 }
 
 .leaflet-control-zoom a {
-  background: rgba(6, 19, 24, 0.88) !important;
+  background: color-mix(in srgb, var(--panel) 88%, transparent) !important;
   color: var(--text) !important;
-  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
+  border-bottom-color: var(--surface-border) !important;
   width: 2.25rem !important;
   height: 2.25rem !important;
   line-height: 2.25rem !important;
@@ -2061,7 +2061,7 @@ button:focus-visible,
 }
 
 .leaflet-control-zoom a:hover {
-  background: rgba(13, 34, 41, 0.95) !important;
+  background: var(--panel) !important;
   color: var(--accent) !important;
 }
 
@@ -2073,8 +2073,8 @@ button:focus-visible,
   margin: 0 10px 8px 0;
   padding: 1px 6px;
   border-radius: 0.4rem;
-  background: rgba(6, 19, 24, 0.75);
-  color: #b8c4c9;
+  background: color-mix(in srgb, var(--panel) 75%, transparent);
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.5;
 }

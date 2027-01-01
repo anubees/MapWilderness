@@ -2,7 +2,7 @@
  * Leaflet map — state/region boundaries, place markers, geolocation, and popups.
  * One marker per placeId; multiple videos at the same spot share a marker with a count badge.
  */
-import { addBasemap, BasemapHandle, isLightMapTheme, THEME_CHANGE_EVENT } from './basemap';
+import { addBasemap, BasemapHandle, isLightMapTheme, THEME_CHANGE_EVENT, themeCssColor } from './basemap';
 import { getCategoryColor } from './data';
 import { DEFAULT_MAP_REGION, MapRegion } from './geo/regions.config';
 import { groupByPlace, PlaceGroup } from './places';
@@ -595,12 +595,17 @@ export class MapWildernessMap {
     const filteredOut = Boolean(this.selectedState && code && code !== this.selectedState);
 
     const light = isLightMapTheme();
+    const accent = themeCssColor('--accent', '#52d593');
+    const accentStrong = themeCssColor('--accent-strong', accent);
+    const sky = themeCssColor('--sky', '#68d8ff');
+    const muted = themeCssColor('--muted', light ? '#5a7080' : '#a9c2c9');
+    const panel = themeCssColor('--panel-strong', light ? '#dce8ef' : '#14333d');
 
     if (this.discoveryMode) {
       return {
-        fillColor: light ? '#8aa0aa' : '#1a2a33',
+        fillColor: panel,
         fillOpacity: hasCatalog ? (light ? 0.18 : 0.1) : 0.03,
-        color: light ? '#6d828c' : '#2a3d48',
+        color: muted,
         weight: 1,
         interactive: hasCatalog
       };
@@ -608,9 +613,9 @@ export class MapWildernessMap {
 
     if (selected) {
       return {
-        fillColor: '#52d593',
+        fillColor: accent,
         fillOpacity: light ? 0.32 : 0.38,
-        color: light ? '#1f7a52' : '#52d593',
+        color: light ? accentStrong : accent,
         weight: 2.5,
         interactive: hasWilderness
       };
@@ -618,9 +623,9 @@ export class MapWildernessMap {
 
     if (filteredOut || !hasWilderness) {
       return {
-        fillColor: light ? '#c5d0d6' : '#152028',
+        fillColor: panel,
         fillOpacity: filteredOut ? 0.03 : 0.04,
-        color: light ? '#9aadb6' : '#1e2d36',
+        color: muted,
         weight: 1,
         interactive: hasWilderness
       };
@@ -628,18 +633,18 @@ export class MapWildernessMap {
 
     if (!this.selectedState) {
       return {
-        fillColor: '#68d8ff',
+        fillColor: sky,
         fillOpacity: light ? 0.22 : 0.2,
-        color: light ? '#3d7a94' : '#3d6878',
+        color: muted,
         weight: 1,
         interactive: true
       };
     }
 
     return {
-      fillColor: light ? '#7f9eaa' : '#2a4550',
+      fillColor: panel,
       fillOpacity: light ? 0.18 : 0.22,
-      color: light ? '#3d7a94' : '#3d6878',
+      color: muted,
       weight: 1,
       interactive: true
     };
@@ -757,10 +762,11 @@ export class MapWildernessMap {
     if (this.userAccuracy) {
       this.userAccuracy.setLatLng([lat, lng]).setRadius(radius);
     } else {
+      const sky = themeCssColor('--sky', '#68d8ff');
       this.userAccuracy = L.circle([lat, lng], {
         radius,
-        color: '#68d8ff',
-        fillColor: '#68d8ff',
+        color: sky,
+        fillColor: sky,
         fillOpacity: 0.12,
         weight: 2,
         opacity: 0.55
